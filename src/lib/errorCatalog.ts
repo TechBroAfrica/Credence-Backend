@@ -243,6 +243,14 @@ export const ERROR_CATALOG = freezeCatalog({
     defaultMessage: 'Rate limit exceeded',
     category: 'rate_limit',
   },
+  AUDIT_LOG_MUTATION_FORBIDDEN: {
+    code: 'audit_log_mutation_forbidden',
+    sdkClassName: 'AuditLogMutationForbiddenCredenceError',
+    kind: 'api',
+    httpStatus: 403,
+    defaultMessage: 'Mutating audit logs is forbidden outside of test environments',
+    category: 'authorization',
+  },
   INTERNAL_SERVER_ERROR: {
     code: 'internal_server_error',
     sdkClassName: 'InternalServerErrorCredenceError',

@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { InMemoryAuditLogsRepository, PostgresAuditLogsRepository } from './auditLogsRepository.js'
+import { AuditLogService } from '../../services/audit/index.js'
 import { AuditAction } from '../../services/audit/index.js'
+import { AuditLogMutationForbiddenError } from '../../lib/errors.js'
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -418,3 +420,83 @@ describe('AuditLogsRepository - appendBatch & actor_id preservation', () => {
 })
 
 
+
+describe('AuditLogService.clearLogs() – append-only enforcement', () => {
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "production"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "staging"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'staging'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "development"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'development'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is undefined', async () => {
+    const original = process.env.NODE_ENV
+    delete process.env.NODE_ENV
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('AuditLogMutationForbiddenError surfaces the forbidden env in the message', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      const err = await service.clearLogs().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(AuditLogMutationForbiddenError)
+      expect((err as AuditLogMutationForbiddenError).message).toContain('production')
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('succeeds (does not throw) when NODE_ENV is "test"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'test'
+    try {
+      const repo = new InMemoryAuditLogsRepository()
+      const service = new AuditLogService(repo)
+      await repo.append({
+        actorId: 'actor-1',
+        actorEmail: 'a@test.com',
+        action: AuditAction.ASSIGN_ROLE,
+        resourceType: 'user',
+        resourceId: 'res-1',
+        tenantId: 'tenant-1',
+      })
+      await expect(service.clearLogs()).resolves.toBeUndefined()
+      expect(await service.getAllLogs()).toHaveLength(0)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+})

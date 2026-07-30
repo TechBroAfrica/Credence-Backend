@@ -162,16 +162,32 @@ const resolveActorEmail = (input: AuditLogInput): string =>
   (input as unknown as { adminEmail?: string }).adminEmail ??
   'unknown@unknown'
 
+/**
+ * Append-only contract for audit log storage.
+ *
+ * `clear()` is intentionally absent from this interface.  Production code
+ * must never be able to destroy audit evidence through the normal repository
+ * contract.  See ClearableAuditLogRepository for the test-only extension.
+ */
 export interface AuditLogRepository {
   append(input: AuditLogInput): Promise<AuditLogEntry>
   appendBatch(inputs: AuditLogInput[]): Promise<AuditLogEntry[]>
   query(filters?: AuditLogFilters, limit?: number, cursor?: string): Promise<{ logs: AuditLogEntry[]; hasNextPage: boolean; nextCursor?: string }>
   getTopTalkers(limit?: number, windowMinutes?: number, now?: Date): Promise<TopTalkersReport>
   getAll(): Promise<AuditLogEntry[]>
+}
+
+/**
+ * Test-only extension of AuditLogRepository that also exposes clear().
+ *
+ * Import this interface (and cast to it) only in test files.  Production
+ * service and repository code must accept AuditLogRepository, not this type.
+ */
+export interface ClearableAuditLogRepository extends AuditLogRepository {
   clear(): Promise<void>
 }
 
-export class PostgresAuditLogsRepository implements AuditLogRepository {
+export class PostgresAuditLogsRepository implements ClearableAuditLogRepository {
   constructor(private readonly db: Queryable) {}
 
   /**
@@ -429,7 +445,7 @@ export class PostgresAuditLogsRepository implements AuditLogRepository {
   }
 }
 
-export class InMemoryAuditLogsRepository implements AuditLogRepository {
+export class InMemoryAuditLogsRepository implements ClearableAuditLogRepository {
   private logs: Readonly<AuditLogEntry>[] = []
   private seqCounter = 0
 

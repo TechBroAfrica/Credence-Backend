@@ -167,3 +167,21 @@ export class RequestTooLargeError extends AppError {
     super(message, ErrorCodeRegistry.REQUEST_TOO_LARGE)
   }
 }
+
+/**
+ * Thrown when code attempts to mutate (clear/delete) audit logs outside of a
+ * test environment.  The audit log is append-only in production and staging.
+ *
+ * Threat model: a compromised dependency or RCE path that calls
+ * `clearLogs()` on the AuditLogService singleton must hit a hard typed
+ * barrier rather than silently wiping evidence.
+ */
+export class AuditLogMutationForbiddenError extends AppError {
+  constructor(
+    message: string = getErrorCatalogEntry(
+      ErrorCodeRegistry.AUDIT_LOG_MUTATION_FORBIDDEN,
+    ).defaultMessage,
+  ) {
+    super(message, ErrorCodeRegistry.AUDIT_LOG_MUTATION_FORBIDDEN)
+  }
+}
