@@ -4,6 +4,7 @@ import {
   PostgresAuditLogsRepository,
   type AuditLogRepository,
 } from '../../db/repositories/auditLogsRepository.js'
+import { AuditLogMutationForbiddenError } from '../../lib/errors.js'
 import {
   InMemoryAuditChainVerificationRepository,
   PostgresAuditChainVerificationRepository,
@@ -97,6 +98,24 @@ export class AuditLogService {
   }
 
   /**
+   * Append a batch of audit log entries while maintaining actor_id integrity.
+   *
+   * @param inputs - Array of audit log input objects
+   * @returns Array of created audit log entries
+   */
+  async appendBatch(inputs: AuditLogInput[]): Promise<AuditLogEntry[]> {
+    return this.repository.appendBatch(inputs)
+  }
+
+  /**
+   * Log a batch of audit actions.
+   * Alias for appendBatch.
+   */
+  async logBatch(inputs: AuditLogInput[]): Promise<AuditLogEntry[]> {
+    return this.appendBatch(inputs)
+  }
+
+  /**
    * Get audit logs with optional filtering
    * 
    * SECURITY: Tenant scoping is DENY-BY-DEFAULT. Either tenantId or allowSuperScope must be provided.
@@ -134,10 +153,28 @@ export class AuditLogService {
   }
 
   /**
-   * Clear all logs (for testing)
+   * Clear all logs.
+   *
+   * SECURITY: This method is guarded to test environments only.
+   * Calling it in production or staging throws AuditLogMutationForbiddenError
+   * so that a compromised code path cannot silently wipe audit evidence.
+   *
+   * @throws {AuditLogMutationForbiddenError} outside of test environments
    */
   async clearLogs(): Promise<void> {
-    await this.repository.clear()
+    const env = process.env.NODE_ENV
+    if (env !== 'test') {
+      throw new AuditLogMutationForbiddenError(
+        `clearLogs() is forbidden in NODE_ENV="${env}". Audit logs are append-only in non-test environments.`,
+      )
+    }
+    const clearable = this.repository as { clear?: () => Promise<void> }
+    if (typeof clearable.clear !== 'function') {
+      throw new AuditLogMutationForbiddenError(
+        'The current repository implementation does not support clear()',
+      )
+    }
+    await clearable.clear()
   }
 
   /**
@@ -274,6 +311,7 @@ function createChainStatusRepository(): AuditChainVerificationRepository {
 export const auditLogService = new AuditLogService(createRepository(), createChainStatusRepository())
 
 export { AuditAction } from './types.js'
+export { AuditLogMutationForbiddenError } from '../../lib/errors.js'
 export type {
   AuditChainVerificationState,
   AuditLogEntry,

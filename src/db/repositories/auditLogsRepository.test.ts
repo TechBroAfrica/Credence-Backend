@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { InMemoryAuditLogsRepository, PostgresAuditLogsRepository } from './auditLogsRepository.js'
+import { AuditLogService } from '../../services/audit/index.js'
 import { AuditAction } from '../../services/audit/index.js'
+import { AuditLogMutationForbiddenError } from '../../lib/errors.js'
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -337,3 +339,164 @@ describe('InMemoryAuditLogsRepository - Top Talkers', () => {
   })
 })
 
+describe('AuditLogsRepository - appendBatch & actor_id preservation', () => {
+  it('appends multiple entries in a batch while preserving actorId for each entry', async () => {
+    const repository = new InMemoryAuditLogsRepository()
+
+    const batchInputs = [
+      {
+        actorId: 'actor-101',
+        actorEmail: 'actor101@credence.org',
+        action: AuditAction.ASSIGN_ROLE,
+        resourceType: 'user',
+        resourceId: 'user-101',
+        tenantId: 'tenant-alpha',
+      },
+      {
+        actorId: 'actor-102',
+        actorEmail: 'actor102@credence.org',
+        action: AuditAction.REVOKE_API_KEY,
+        resourceType: 'user',
+        resourceId: 'user-102',
+        tenantId: 'tenant-beta',
+      },
+    ]
+
+    const result = await repository.appendBatch(batchInputs)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].actorId).toBe('actor-101')
+    expect(result[0].adminId).toBe('actor-101')
+    expect(result[0].seq).toBe(1)
+    expect(result[1].actorId).toBe('actor-102')
+    expect(result[1].adminId).toBe('actor-102')
+    expect(result[1].seq).toBe(2)
+    expect(result[1].prevHash).toBe(result[0].rowHash)
+
+    const all = await repository.getAll()
+    expect(all).toHaveLength(2)
+    expect(all[0].actorId).toBe('actor-101')
+    expect(all[1].actorId).toBe('actor-102')
+  })
+
+  it('preserves actor_id when passed via alternate property names (actor_id / adminId)', async () => {
+    const repository = new InMemoryAuditLogsRepository()
+
+    const mixedBatch: any[] = [
+      {
+        actor_id: 'actor-snake-case',
+        actor_email: 'snake@credence.org',
+        action: AuditAction.CREATE_API_KEY,
+        resourceType: 'user',
+        resourceId: 'user-snake',
+        tenantId: 'tenant-1',
+      },
+      {
+        adminId: 'admin-alias-id',
+        adminEmail: 'alias@credence.org',
+        action: AuditAction.DELETE_USER,
+        resourceType: 'user',
+        resourceId: 'user-alias',
+        tenantId: 'tenant-1',
+      },
+    ]
+
+    const result = await repository.appendBatch(mixedBatch)
+
+    expect(result).toHaveLength(2)
+    expect(result[0].actorId).toBe('actor-snake-case')
+    expect(result[1].actorId).toBe('admin-alias-id')
+
+    const queryResult = await repository.query({ tenantId: 'tenant-1' }, 10)
+    expect(queryResult.logs.map((l) => l.actorId)).toContain('actor-snake-case')
+    expect(queryResult.logs.map((l) => l.actorId)).toContain('admin-alias-id')
+  })
+
+  it('handles empty batch input gracefully', async () => {
+    const repository = new InMemoryAuditLogsRepository()
+    const result = await repository.appendBatch([])
+    expect(result).toEqual([])
+  })
+})
+
+
+
+describe('AuditLogService.clearLogs() – append-only enforcement', () => {
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "production"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "staging"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'staging'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is "development"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'development'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('throws AuditLogMutationForbiddenError when NODE_ENV is undefined', async () => {
+    const original = process.env.NODE_ENV
+    delete process.env.NODE_ENV
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      await expect(service.clearLogs()).rejects.toBeInstanceOf(AuditLogMutationForbiddenError)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('AuditLogMutationForbiddenError surfaces the forbidden env in the message', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const service = new AuditLogService(new InMemoryAuditLogsRepository())
+      const err = await service.clearLogs().catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(AuditLogMutationForbiddenError)
+      expect((err as AuditLogMutationForbiddenError).message).toContain('production')
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+
+  it('succeeds (does not throw) when NODE_ENV is "test"', async () => {
+    const original = process.env.NODE_ENV
+    process.env.NODE_ENV = 'test'
+    try {
+      const repo = new InMemoryAuditLogsRepository()
+      const service = new AuditLogService(repo)
+      await repo.append({
+        actorId: 'actor-1',
+        actorEmail: 'a@test.com',
+        action: AuditAction.ASSIGN_ROLE,
+        resourceType: 'user',
+        resourceId: 'res-1',
+        tenantId: 'tenant-1',
+      })
+      await expect(service.clearLogs()).resolves.toBeUndefined()
+      expect(await service.getAllLogs()).toHaveLength(0)
+    } finally {
+      process.env.NODE_ENV = original
+    }
+  })
+})
