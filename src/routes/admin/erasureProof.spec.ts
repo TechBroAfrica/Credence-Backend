@@ -26,7 +26,7 @@ describe('GET /v1/admin/erasure-proof/:id', () => {
   })
 
   beforeEach(async () => {
-    await auditLogService.clearLogs()
+    await auditLogService.clearLogs({ allowReset: true })
   })
 
   it('should return 404 when no erasure proof exists', async () => {

@@ -210,7 +210,7 @@ describe('Admin Routes — Audit Logged Actions', () => {
 
   beforeEach(async () => {
     seedTestUsers()
-    await auditLogService.clearLogs()
+    await auditLogService.clearLogs({ allowReset: true })
     const { createAdminRouter } = await import('./index.js')
     app = express()
     app.use(express.json())
@@ -301,7 +301,7 @@ describe('POST /api/admin/impersonate - Audited token issuance', () => {
 
   beforeEach(async () => {
     seedTestUsers()
-    await auditLogService.clearLogs()
+    await auditLogService.clearLogs({ allowReset: true })
     const { createAdminRouter } = await import('./index.js')
     app = express()
     app.use(express.json())
@@ -422,7 +422,7 @@ describe('POST /api/admin/regen-api-key - Tenant Self-Service', () => {
   it('writes_only_one_rotate_api_key_audit_entry_when_idempotency_key_is_reused', async () => {
     const { generateApiKey } = await import('../../services/apiKeys.js')
     generateApiKey('admin-user-1', 'full', 'pro')
-    await auditLogService.clearLogs()
+    await auditLogService.clearLogs({ allowReset: true })
     const headers = { Authorization: 'Bearer admin-key-12345', 'idempotency-key': 'regen-test-audit-1' }
 
     await request(app, 'POST', '/api/admin/regen-api-key', headers, {})

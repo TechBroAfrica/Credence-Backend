@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { InMemoryAuditLogsRepository, PostgresAuditLogsRepository } from './auditLogsRepository.js'
 import { AuditAction } from '../../services/audit/index.js'
+import { AuditLogAppendOnlyError } from '../../services/audit/errors.js'
 
 const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -242,10 +243,18 @@ describe('PostgresAuditLogsRepository', () => {
     expect(result.logs[0].id).toBe('query-id')
     expect(result.logs[0].errorMessage).toBe('conflict')
 
-    await repository.clear()
+    await repository.clear({ allowReset: true })
 
     expect(db.query).toHaveBeenCalledTimes(3)
     expect(String(db.query.mock.calls[2][0])).toContain('DELETE FROM audit_logs')
+  })
+
+  it('rejects direct delete attempts unless mutation is explicitly allowed', async () => {
+    const db = { query: vi.fn() }
+    const repository = new PostgresAuditLogsRepository(db as any)
+
+    await expect(repository.clear({ allowReset: false })).rejects.toThrow(AuditLogAppendOnlyError)
+    expect(db.query).not.toHaveBeenCalled()
   })
 
   it('supports actor/resource aliases in filters', async () => {

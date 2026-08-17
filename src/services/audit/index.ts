@@ -189,8 +189,8 @@ export class AuditLogService {
   /**
    * Clear all logs (for testing)
    */
-  async clearLogs(): Promise<void> {
-    await this.repository.clear()
+  async clearLogs(options?: { allowReset?: boolean }): Promise<void> {
+    await this.repository.clear(options)
   }
 
   /**

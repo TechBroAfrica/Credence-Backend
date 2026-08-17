@@ -689,7 +689,7 @@ describe('InMemoryAuditLogsRepository hash chain', () => {
       tenantId: 'tenant-1',
     })
 
-    await repository.clear()
+    await repository.clear({ allowReset: true })
 
     const newEntry = await repository.append({
       actorId: 'actor-2',

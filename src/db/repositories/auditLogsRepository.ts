@@ -14,6 +14,7 @@ import {
   MAX_TOP_TALKERS_LIMIT,
   DEFAULT_TOP_TALKERS_WINDOW_MINUTES,
 } from '../../config/constants.js'
+import { AuditLogAppendOnlyError } from '../../services/audit/errors.js'
 
 type AuditLogRow = {
   id: string
@@ -184,7 +185,7 @@ export interface AuditLogRepository {
   query(filters?: AuditLogFilters, limit?: number, cursor?: string): Promise<{ logs: AuditLogEntry[]; hasNextPage: boolean; nextCursor?: string }>
   getTopTalkers(limit?: number, windowMinutes?: number, now?: Date): Promise<TopTalkersReport>
   getAll(): Promise<AuditLogEntry[]>
-  clear(): Promise<void>
+  clear(options?: { allowReset?: boolean }): Promise<void>
   /**
    * Purge audit log entries older than the specified number of days.
    *
@@ -510,7 +511,10 @@ export class PostgresAuditLogsRepository implements AuditLogRepository {
     return result.logs
   }
 
-  async clear(): Promise<void> {
+  async clear(options?: { allowReset?: boolean }): Promise<void> {
+    if (!options?.allowReset) {
+      throw new AuditLogAppendOnlyError()
+    }
     await this.db.query('DELETE FROM audit_logs')
   }
 
@@ -784,7 +788,10 @@ export class InMemoryAuditLogsRepository implements AuditLogRepository {
     return this.logs.map(cloneEntry)
   }
 
-  async clear(): Promise<void> {
+  async clear(options?: { allowReset?: boolean }): Promise<void> {
+    if (!options?.allowReset) {
+      throw new AuditLogAppendOnlyError()
+    }
     this.logs = []
     this.seqCounter = 0
   }

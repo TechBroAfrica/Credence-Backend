@@ -213,7 +213,7 @@ describe('Integration API Key Rotation Routes', () => {
     _resetStore()
     _setUseInMemory(true)
     userRepo._reset()
-    await auditLogService.clearLogs()
+    await auditLogService.clearLogs({ allowReset: true })
 
     userRepo.upsert({
       id: 'owner-user',
